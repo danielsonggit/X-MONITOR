@@ -139,7 +139,8 @@ accounts = [
   "@XXAntiWar",
   "@Jason60704294",
   "@luge517",
-  "@xy_xtony"
+  "@xy_xtony",
+  "@Zorathzzz"
 ]
 content_types = ["original", "reply", "repost"]
 normal_window = "2h"

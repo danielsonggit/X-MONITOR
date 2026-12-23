@@ -6,7 +6,7 @@
 
 - 账户：`@AIonBase_`、`@ShawnThread`、`@theunipcs`、
   `@lookonchain`、`@XXAntiWar`、`@Jason60704294`、
-  `@luge517`、`@xy_xtony`
+  `@luge517`、`@xy_xtony`、`@Zorathzzz`
 - 内容：原创、回复、转帖
 - 关键词：不限制
 - 调度：每两小时整点（偶数小时），`Asia/Shanghai`
