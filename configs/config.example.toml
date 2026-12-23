@@ -6,6 +6,8 @@ run_on_startup = true
 job_timeout = "50m"
 
 [monitor]
+# Data provider: "fxtwitter" or "grok"
+provider = "fxtwitter"
 accounts = [
   "@AIonBase_",
   "@ShawnThread",
@@ -22,8 +24,15 @@ first_run_report_window = "1h"
 recovery_max_window = "24h"
 recovery_overlap = "15m"
 
+[fxtwitter]
+base_url = "https://api.fxtwitter.com"
+timeout = "30s"
+max_pages = 3
+request_delay = "500ms"
+user_agent = "x-monitor/1.0"
+
 [grok]
-# Use a fixed absolute path in production.
+# Used when [monitor].provider = "grok". Use a fixed absolute path in production.
 binary = "/var/lib/x-monitor/.grok/bin/grok"
 model = "grok-4.7"
 depth = "quick"

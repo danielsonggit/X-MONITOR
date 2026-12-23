@@ -110,25 +110,31 @@ func newStatusCommand(options *rootOptions) *cobra.Command {
 func newDoctorCommand(options *rootOptions) *cobra.Command {
 	return &cobra.Command{
 		Use:   "doctor",
-		Short: "Check configuration, database, Grok authentication, and Telegram",
+		Short: "Check configuration, database, search provider, and Telegram",
 		RunE: func(command *cobra.Command, _ []string) error {
+			var cfg config.Config
 			var searcher ports.Searcher
 			var notifier ports.Notifier
 			var store ports.Store
 			application := fx.New(
 				fx.Supply(config.Path(options.configPath)),
 				app.Core,
-				fx.Populate(&searcher, &notifier, &store),
+				fx.Populate(&cfg, &searcher, &notifier, &store),
 			)
 			return runApplication(command.Context(), application, func(ctx context.Context) error {
+				providerKey := cfg.Monitor.Provider
+				if providerKey == "" {
+					providerKey = "searcher"
+				}
 				checks := map[string]string{
 					"config":   "ok",
 					"database": "ok",
+					"provider": providerKey,
 				}
 				if err := searcher.Check(ctx); err != nil {
-					checks["grok"] = err.Error()
+					checks[providerKey] = err.Error()
 				} else {
-					checks["grok"] = "ok"
+					checks[providerKey] = "ok"
 				}
 				if err := notifier.Check(ctx); err != nil {
 					checks["telegram"] = err.Error()
@@ -139,7 +145,10 @@ func newDoctorCommand(options *rootOptions) *cobra.Command {
 				if err := writeJSON(checks); err != nil {
 					return err
 				}
-				for _, value := range checks {
+				for key, value := range checks {
+					if key == "provider" {
+						continue
+					}
 					if value != "ok" {
 						return errors.New("one or more diagnostics failed")
 					}

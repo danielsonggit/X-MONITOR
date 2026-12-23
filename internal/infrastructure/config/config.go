@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -26,6 +27,7 @@ type Config struct {
 	Scheduler Scheduler
 	Monitor   Monitor
 	Grok      Grok
+	FxTwitter FxTwitter
 	Telegram  Telegram
 	Storage   Storage
 	Logging   Logging
@@ -39,12 +41,21 @@ type Scheduler struct {
 }
 
 type Monitor struct {
+	Provider             string
 	Accounts             []string
 	ContentTypes         []string
 	NormalWindow         time.Duration
 	FirstRunReportWindow time.Duration
 	RecoveryMaxWindow    time.Duration
 	RecoveryOverlap      time.Duration
+}
+
+type FxTwitter struct {
+	BaseURL      string
+	Timeout      time.Duration
+	MaxPages     int
+	RequestDelay time.Duration
+	UserAgent    string
 }
 
 type Grok struct {
@@ -84,6 +95,7 @@ type rawConfig struct {
 		JobTimeout   string `koanf:"job_timeout"`
 	} `koanf:"scheduler"`
 	Monitor struct {
+		Provider             string   `koanf:"provider"`
 		Accounts             []string `koanf:"accounts"`
 		ContentTypes         []string `koanf:"content_types"`
 		NormalWindow         string   `koanf:"normal_window"`
@@ -100,6 +112,13 @@ type rawConfig struct {
 		RetentionDays int    `koanf:"retention_days"`
 		MaxOutputSize int64  `koanf:"max_output_size"`
 	} `koanf:"grok"`
+	FxTwitter struct {
+		BaseURL      string `koanf:"base_url"`
+		Timeout      string `koanf:"timeout"`
+		MaxPages     int    `koanf:"max_pages"`
+		RequestDelay string `koanf:"request_delay"`
+		UserAgent    string `koanf:"user_agent"`
+	} `koanf:"fxtwitter"`
 	Telegram struct {
 		ChatID      string `koanf:"chat_id"`
 		TokenEnv    string `koanf:"token_env"`
@@ -154,6 +173,7 @@ func defaults() rawConfig {
 	raw.Scheduler.Timezone = "Asia/Shanghai"
 	raw.Scheduler.RunOnStartup = true
 	raw.Scheduler.JobTimeout = "50m"
+	raw.Monitor.Provider = "grok"
 	raw.Monitor.ContentTypes = []string{"original", "reply", "repost"}
 	raw.Monitor.NormalWindow = "2h"
 	raw.Monitor.FirstRunReportWindow = "1h"
@@ -165,6 +185,11 @@ func defaults() rawConfig {
 	raw.Grok.MaxTurns = 40
 	raw.Grok.RetentionDays = 7
 	raw.Grok.MaxOutputSize = 32 << 20
+	raw.FxTwitter.BaseURL = "https://api.fxtwitter.com"
+	raw.FxTwitter.Timeout = "30s"
+	raw.FxTwitter.MaxPages = 3
+	raw.FxTwitter.RequestDelay = "500ms"
+	raw.FxTwitter.UserAgent = "x-monitor/1.0"
 	raw.Telegram.TokenEnv = "XMONITOR_TELEGRAM_TOKEN"
 	raw.Telegram.MaxAttempts = 8
 	raw.Telegram.Lease = "15m"
@@ -205,6 +230,14 @@ func parse(raw rawConfig) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	fxTimeout, err := parseDuration("fxtwitter.timeout", raw.FxTwitter.Timeout)
+	if err != nil {
+		return Config{}, err
+	}
+	fxRequestDelay, err := parseDuration("fxtwitter.request_delay", raw.FxTwitter.RequestDelay)
+	if err != nil {
+		return Config{}, err
+	}
 	lease, err := parseDuration("telegram.lease", raw.Telegram.Lease)
 	if err != nil {
 		return Config{}, err
@@ -218,6 +251,7 @@ func parse(raw rawConfig) (Config, error) {
 			JobTimeout:   jobTimeout,
 		},
 		Monitor: Monitor{
+			Provider:             strings.ToLower(strings.TrimSpace(raw.Monitor.Provider)),
 			Accounts:             raw.Monitor.Accounts,
 			ContentTypes:         raw.Monitor.ContentTypes,
 			NormalWindow:         normalWindow,
@@ -233,6 +267,13 @@ func parse(raw rawConfig) (Config, error) {
 			MaxTurns:      raw.Grok.MaxTurns,
 			RetentionDays: raw.Grok.RetentionDays,
 			MaxOutputSize: raw.Grok.MaxOutputSize,
+		},
+		FxTwitter: FxTwitter{
+			BaseURL:      strings.TrimRight(strings.TrimSpace(raw.FxTwitter.BaseURL), "/"),
+			Timeout:      fxTimeout,
+			MaxPages:     raw.FxTwitter.MaxPages,
+			RequestDelay: fxRequestDelay,
+			UserAgent:    strings.TrimSpace(raw.FxTwitter.UserAgent),
 		},
 		Telegram: Telegram{
 			ChatID:      raw.Telegram.ChatID,
@@ -256,32 +297,28 @@ func parse(raw rawConfig) (Config, error) {
 func validateConfig(cfg Config) error {
 	validate := validator.New(validator.WithRequiredStructEnabled())
 	type validationConfig struct {
-		Cron          string   `validate:"required"`
-		Timezone      string   `validate:"required,timezone"`
-		Accounts      []string `validate:"required,min=1,dive,required"`
-		ContentTypes  []string `validate:"required,min=1,dive,oneof=original reply repost"`
-		GrokModel     string   `validate:"required"`
-		GrokDepth     string   `validate:"required,oneof=quick deep"`
-		TelegramChat  string   `validate:"required"`
-		Database      string   `validate:"required"`
-		RunsDirectory string   `validate:"required"`
-		LockFile      string   `validate:"required"`
-		LogLevel      string   `validate:"required,oneof=debug info warn error"`
-		LogFormat     string   `validate:"required,oneof=json console"`
+		Cron         string   `validate:"required"`
+		Timezone     string   `validate:"required,timezone"`
+		Provider     string   `validate:"required,oneof=grok fxtwitter"`
+		Accounts     []string `validate:"required,min=1,dive,required"`
+		ContentTypes []string `validate:"required,min=1,dive,oneof=original reply repost"`
+		TelegramChat string   `validate:"required"`
+		Database     string   `validate:"required"`
+		LockFile     string   `validate:"required"`
+		LogLevel     string   `validate:"required,oneof=debug info warn error"`
+		LogFormat    string   `validate:"required,oneof=json console"`
 	}
 	required := validationConfig{
-		Cron:          cfg.Scheduler.Cron,
-		Timezone:      cfg.Scheduler.Timezone,
-		Accounts:      cfg.Monitor.Accounts,
-		ContentTypes:  cfg.Monitor.ContentTypes,
-		GrokModel:     cfg.Grok.Model,
-		GrokDepth:     cfg.Grok.Depth,
-		TelegramChat:  cfg.Telegram.ChatID,
-		Database:      cfg.Storage.Database,
-		RunsDirectory: cfg.Storage.RunsDirectory,
-		LockFile:      cfg.Storage.LockFile,
-		LogLevel:      cfg.Logging.Level,
-		LogFormat:     cfg.Logging.Format,
+		Cron:         cfg.Scheduler.Cron,
+		Timezone:     cfg.Scheduler.Timezone,
+		Provider:     cfg.Monitor.Provider,
+		Accounts:     cfg.Monitor.Accounts,
+		ContentTypes: cfg.Monitor.ContentTypes,
+		TelegramChat: cfg.Telegram.ChatID,
+		Database:     cfg.Storage.Database,
+		LockFile:     cfg.Storage.LockFile,
+		LogLevel:     cfg.Logging.Level,
+		LogFormat:    cfg.Logging.Format,
 	}
 	if err := validate.Struct(required); err != nil {
 		return fmt.Errorf("validate config: %w", err)
@@ -303,17 +340,43 @@ func validateConfig(cfg Config) error {
 		cfg.Monitor.FirstRunReportWindow > cfg.Monitor.NormalWindow {
 		return errors.New("validate config: invalid monitor window relationship")
 	}
-	if cfg.Scheduler.JobTimeout <= 0 || cfg.Grok.Timeout <= 0 || cfg.Grok.Timeout > cfg.Scheduler.JobTimeout {
-		return errors.New("validate config: Grok timeout must be positive and no longer than job timeout")
+	if cfg.Scheduler.JobTimeout <= 0 {
+		return errors.New("validate config: job timeout must be positive")
 	}
 	if cfg.Telegram.MaxAttempts < 1 || cfg.Telegram.Lease <= 0 {
 		return errors.New("validate config: invalid Telegram retry settings")
 	}
-	if cfg.Grok.MaxTurns < 1 || cfg.Grok.RetentionDays < 0 || cfg.Grok.MaxOutputSize < 1024 {
-		return errors.New("validate config: invalid Grok limits")
-	}
-	if !slices.Contains([]string{"quick", "deep"}, cfg.Grok.Depth) {
-		return errors.New("validate config: invalid Grok depth")
+	switch cfg.Monitor.Provider {
+	case "grok":
+		if strings.TrimSpace(cfg.Storage.RunsDirectory) == "" {
+			return errors.New("validate config: storage.runs_directory is required for grok provider")
+		}
+		if strings.TrimSpace(cfg.Grok.Model) == "" {
+			return errors.New("validate config: grok.model is required")
+		}
+		if cfg.Grok.Timeout <= 0 || cfg.Grok.Timeout > cfg.Scheduler.JobTimeout {
+			return errors.New("validate config: Grok timeout must be positive and no longer than job timeout")
+		}
+		if cfg.Grok.MaxTurns < 1 || cfg.Grok.RetentionDays < 0 || cfg.Grok.MaxOutputSize < 1024 {
+			return errors.New("validate config: invalid Grok limits")
+		}
+		if !slices.Contains([]string{"quick", "deep"}, cfg.Grok.Depth) {
+			return errors.New("validate config: invalid Grok depth")
+		}
+	case "fxtwitter":
+		parsedURL, err := url.Parse(cfg.FxTwitter.BaseURL)
+		if err != nil || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") || parsedURL.Host == "" {
+			return errors.New("validate config: fxtwitter.base_url must be a valid http or https URL")
+		}
+		if cfg.FxTwitter.Timeout <= 0 || cfg.FxTwitter.Timeout > cfg.Scheduler.JobTimeout {
+			return errors.New("validate config: fxtwitter.timeout must be positive and no longer than job timeout")
+		}
+		if cfg.FxTwitter.MaxPages < 1 || cfg.FxTwitter.RequestDelay < 0 {
+			return errors.New("validate config: invalid fxtwitter pagination or delay settings")
+		}
+		if cfg.FxTwitter.UserAgent == "" {
+			return errors.New("validate config: fxtwitter.user_agent is required")
+		}
 	}
 	return nil
 }

@@ -104,11 +104,12 @@ func TestParsePostsMarksUncertainFieldsWithoutInventing(t *testing.T) {
 	require.Len(t, posts, 1)
 	require.Nil(t, posts[0].PublishedAt)
 	require.Equal(t, domain.ContentTypeUnknown, posts[0].ContentType)
-	require.Equal(t, "原文摘要无法确认。", posts[0].SummaryZH)
+	require.Empty(t, posts[0].OriginalText)
+	require.Empty(t, posts[0].SummaryZH)
 	require.ElementsMatch(t, []string{
 		"发布时间无法确认",
 		"内容类型无法确认",
-		"摘要无法确认",
+		"原文内容无法确认",
 	}, posts[0].Uncertainties)
 }
 

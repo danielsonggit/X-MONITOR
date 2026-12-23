@@ -76,6 +76,8 @@ func (c *Client) Send(ctx context.Context, notification domain.Notification) (do
 	}, nil
 }
 
+const maxContentRunes = 3000
+
 func (c *Client) format(post domain.Post) string {
 	typeLabel := map[domain.ContentType]string{
 		domain.ContentTypeOriginal: "原创",
@@ -91,19 +93,32 @@ func (c *Client) format(post domain.Post) string {
 		published = post.PublishedAt.In(c.location).Format("2006-01-02 15:04:05") +
 			"（" + c.location.String() + "）"
 	}
-	summary := strings.TrimSpace(post.SummaryZH)
-	if summary == "" {
-		summary = "无法确认摘要。"
+	content := strings.TrimSpace(post.OriginalText)
+	if content == "" {
+		content = strings.TrimSpace(post.SummaryZH)
 	}
+	if content == "" {
+		content = "（无文本内容）"
+	}
+	content = truncateRunes(content, maxContentRunes)
+
 	var builder strings.Builder
 	fmt.Fprintf(&builder, "%s｜%s\n", post.Account, typeLabel)
 	fmt.Fprintf(&builder, "发布时间：%s\n", published)
-	fmt.Fprintf(&builder, "摘要：%s\n", summary)
+	fmt.Fprintf(&builder, "内容：%s\n", content)
 	if len(post.Uncertainties) > 0 {
 		fmt.Fprintf(&builder, "不确定项：%s\n", strings.Join(post.Uncertainties, "；"))
 	}
 	fmt.Fprintf(&builder, "原帖：%s", post.StatusURL)
 	return builder.String()
+}
+
+func truncateRunes(value string, limit int) string {
+	runes := []rune(value)
+	if len(runes) <= limit {
+		return value
+	}
+	return string(runes[:limit]) + "…"
 }
 
 func classifyError(err error) error {

@@ -296,7 +296,6 @@ Return JSON only, with no Markdown commentary, using exactly this schema:
       "published_at": "RFC3339 timestamp or empty string",
       "status_url": "https://x.com/handle/status/numeric-id",
       "text": "original text when available",
-      "summary_zh": "accurate concise Chinese summary",
       "uncertainties": ["explicit uncertainty, if any"]
     }
   ]
@@ -304,7 +303,7 @@ Return JSON only, with no Markdown commentary, using exactly this schema:
 
 Rules:
 - Deduplicate exact status URLs.
-- Never invent timestamps, types, original text, URLs, or summaries.
+- Never invent timestamps, types, original text, or URLs.
 - If a field cannot be confirmed, leave it empty or use "unknown" and explain it in uncertainties.
 - Return {"schema_version":1,"posts":[]} when no matching content is found.
 `, strings.Join(request.Accounts, ", "), request.WindowStart.UTC().Format(time.RFC3339),

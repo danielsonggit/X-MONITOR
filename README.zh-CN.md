@@ -1,8 +1,6 @@
 # x-monitor
 
-`x-monitor` 是一个独立的 Go 常驻服务：通过本机已登录的 Grok CLI 调用
-X Search，监控指定公开账户，并把尚未发送的新帖子推送给 Telegram Bot。
-运行时不需要 Codex，也不在本地运行大模型。
+`x-monitor` 是一个独立的 Go 常驻服务：支持通过可切换的数据源（`fxtwitter` 第三方 HTTP API 或本机已登录的 `grok` CLI）监控指定公开 X 账户，并把尚未发送的新帖子原文直接推送给 Telegram Bot。运行时不需要 Codex，也不在本地运行大模型。
 
 ## 当前监控规则
 
@@ -24,7 +22,7 @@ Cobra CLI
   └─ Uber Fx 生命周期
       ├─ Koanf 配置 + Validator 校验
       ├─ gocron 进程内调度
-      ├─ Grok CLI x_search 适配器
+      ├─ 数据源适配器（FxTwitter API / Grok CLI，可配置切换）
       ├─ SQLite + Goose + sqlc
       ├─ Telegram Bot SDK
       ├─ Outbox + backoff 重试
@@ -71,13 +69,16 @@ export XMONITOR_TELEGRAM_TOKEN='真实 Bot Token'
 
 然后修改：
 
-- `[grok].binary`：Grok CLI 的固定绝对路径
+- `[monitor].provider`：数据源，支持 `"fxtwitter"` 或 `"grok"`（兼容未显式配置时的默认 `"grok"`）
+- `[fxtwitter]`：使用 `fxtwitter` 时配置 `base_url`、`timeout`、`max_pages`、`request_delay`、`user_agent`
+- `[grok].binary`：仅在 `provider = "grok"` 时需要，配置 Grok CLI 的固定绝对路径
 - `[telegram].chat_id`：目标私聊、群组或频道 chat ID
-- `[storage]`：数据库、运行产物和锁文件路径
+- `[storage]`：数据库、锁文件（以及 `grok` 模式下的运行产物目录）路径
 
 环境变量可以覆盖 TOML。前缀是 `XMONITOR_CFG_`，层级用双下划线分隔：
 
 ```bash
+export XMONITOR_CFG_MONITOR__PROVIDER=fxtwitter
 export XMONITOR_CFG_LOGGING__LEVEL=debug
 export XMONITOR_CFG_SCHEDULER__CRON='15 * * * *'
 ```

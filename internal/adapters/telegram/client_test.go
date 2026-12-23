@@ -64,11 +64,12 @@ func TestFormatNotification(t *testing.T) {
 	client := &Client{location: location}
 
 	message := client.format(domain.Post{
-		StatusURL:   "https://x.com/CryptoDinduz/status/100",
-		Account:     "@CryptoDinduz",
-		ContentType: domain.ContentTypeOriginal,
-		PublishedAt: &published,
-		SummaryZH:   "这是一条测试摘要。",
+		StatusURL:    "https://x.com/CryptoDinduz/status/100",
+		Account:      "@CryptoDinduz",
+		ContentType:  domain.ContentTypeOriginal,
+		PublishedAt:  &published,
+		OriginalText: "Original post body text.",
+		SummaryZH:    "不应优先显示旧摘要。",
 		Uncertainties: []string{
 			"原文部分内容无法确认",
 		},
@@ -76,9 +77,25 @@ func TestFormatNotification(t *testing.T) {
 
 	require.Equal(t, `@CryptoDinduz｜原创
 发布时间：2026-07-31 09:02:03（Asia/Shanghai）
-摘要：这是一条测试摘要。
+内容：Original post body text.
 不确定项：原文部分内容无法确认
 原帖：https://x.com/CryptoDinduz/status/100`, message)
+}
+
+func TestFormatNotificationTruncatesLongText(t *testing.T) {
+	t.Parallel()
+
+	client := &Client{location: time.UTC}
+	longBody := strings.Repeat("a", maxContentRunes+100)
+
+	message := client.format(domain.Post{
+		StatusURL:    "https://x.com/CryptoDinduz/status/101",
+		Account:      "@CryptoDinduz",
+		ContentType:  domain.ContentTypeOriginal,
+		OriginalText: longBody,
+	})
+
+	require.Contains(t, message, "内容："+strings.Repeat("a", maxContentRunes)+"…")
 }
 
 func TestSendUsesTelegramSDKAndReturnsReceipt(t *testing.T) {

@@ -1,7 +1,8 @@
 # x-monitor
 
 `x-monitor` is a modular Go service that monitors selected public X accounts
-through the locally authenticated Grok CLI and sends new posts to Telegram.
+via configurable providers (`fxtwitter` HTTP API or locally authenticated `grok` CLI)
+and sends new posts directly to Telegram.
 
 The primary documentation is available in
 [README.zh-CN.md](README.zh-CN.md).
@@ -9,7 +10,7 @@ The primary documentation is available in
 Key properties:
 
 - in-process scheduling every two hours with gocron, not Linux cron;
-- Grok `x_search` executed in a private, restricted environment;
+- switchable data providers (`[monitor].provider = "fxtwitter" | "grok"`);
 - canonical X status URL deduplication in SQLite;
 - transactional Telegram outbox with leases and retries;
 - first-run and downtime recovery windows;
@@ -24,5 +25,5 @@ go vet ./...
 go build ./cmd/x-monitor
 ```
 
-The service requires a working Grok CLI login and a Telegram Bot token for
-real end-to-end operation.
+End-to-end operation requires a Telegram Bot token (and a working Grok CLI login
+only when `[monitor].provider = "grok"`).

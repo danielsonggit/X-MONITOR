@@ -85,10 +85,10 @@ func parsePosts(answer string, request ports.SearchRequest) ([]domain.Post, erro
 				continue
 			}
 		}
+		originalText := strings.TrimSpace(row.Text)
 		summary := strings.TrimSpace(row.SummaryZH)
-		if summary == "" {
-			summary = "原文摘要无法确认。"
-			uncertainties = appendUnique(uncertainties, "摘要无法确认")
+		if originalText == "" && summary == "" {
+			uncertainties = appendUnique(uncertainties, "原文内容无法确认")
 		}
 		raw, _ := json.Marshal(row)
 		result = append(result, domain.Post{
@@ -97,7 +97,7 @@ func parsePosts(answer string, request ports.SearchRequest) ([]domain.Post, erro
 			Account:       account,
 			ContentType:   contentType,
 			PublishedAt:   publishedAt,
-			OriginalText:  strings.TrimSpace(row.Text),
+			OriginalText:  originalText,
 			SummaryZH:     summary,
 			Uncertainties: uncertainties,
 			RawJSON:       string(raw),

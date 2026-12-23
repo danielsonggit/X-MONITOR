@@ -135,8 +135,8 @@ func (s *Service) RunOnce(ctx context.Context, trigger domain.TriggerType) error
 	run.Status = domain.RunStatusSucceeded
 	if result.Partial {
 		run.Status = domain.RunStatusPartial
-		run.ErrorCode = "grok_partial_result"
-		run.Error = "Grok returned usable structured output but the execution was partial"
+		run.ErrorCode = "search_partial_result"
+		run.Error = "Search provider returned usable output but execution was partial"
 	}
 	if dispatchErr != nil {
 		run.Status = domain.RunStatusPartial
