@@ -1,6 +1,6 @@
 [scheduler]
 # Standard five-field cron expression. gocron runs this inside the Go process.
-cron = "0 */2 * * *"
+cron = "*/30 * * * *"
 timezone = "Asia/Shanghai"
 run_on_startup = true
 job_timeout = "50m"
@@ -20,8 +20,8 @@ accounts = [
   "@Zorathzzz",
 ]
 content_types = ["original", "reply", "repost"]
-normal_window = "2h"
-first_run_report_window = "1h"
+normal_window = "1h"
+first_run_report_window = "30m"
 recovery_max_window = "24h"
 recovery_overlap = "15m"
 

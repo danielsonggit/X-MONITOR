@@ -14,7 +14,7 @@
 
 - 项目状态：已实现、通过测试，并已在 Linux 用户级 systemd 环境完成部署验证
 - 目标账户：`@AIonBase_`、`@ShawnThread`、`@theunipcs`、`@lookonchain`、`@XXAntiWar`、`@Jason60704294`、`@luge517`、`@xy_xtony`、`@Zorathzzz`
-- 调度频率：每两小时整点（偶数小时，Asia/Shanghai）
+- 调度频率：每 30 分钟（`:00`、`:30`，Asia/Shanghai）
 - 调度实现：Go 常驻进程内的 `go-co-op/gocron/v2`
 - 内容范围：原创、回复、转帖，不设置关键词过滤
 - 去重依据：规范化后的 X status URL
