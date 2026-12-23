@@ -132,7 +132,6 @@ job_timeout = "50m"
 
 [monitor]
 accounts = [
-  "@AIonBase_",
   "@ShawnThread",
   "@theunipcs",
   "@lookonchain",
@@ -140,7 +139,8 @@ accounts = [
   "@Jason60704294",
   "@luge517",
   "@xy_xtony",
-  "@Zorathzzz"
+  "@Zorathzzz",
+  "@drmanhattan0001"
 ]
 content_types = ["original", "reply", "repost"]
 normal_window = "2h"

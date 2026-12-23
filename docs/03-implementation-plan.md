@@ -219,7 +219,6 @@ sqlc generate
 必须满足：
 
 1. 每两小时监控：
-   - `@AIonBase_`
    - `@ShawnThread`
    - `@theunipcs`
    - `@lookonchain`
@@ -228,6 +227,7 @@ sqlc generate
    - `@luge517`
    - `@xy_xtony`
    - `@Zorathzzz`
+   - `@drmanhattan0001`
 2. 覆盖原创、回复和转帖。
 3. 不设置关键词过滤。
 4. 正常查询最近两小时。

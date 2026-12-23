@@ -4,9 +4,9 @@
 
 ## 当前监控规则
 
-- 账户：`@AIonBase_`、`@ShawnThread`、`@theunipcs`、
-  `@lookonchain`、`@XXAntiWar`、`@Jason60704294`、
-  `@luge517`、`@xy_xtony`、`@Zorathzzz`
+- 账户：`@ShawnThread`、`@theunipcs`、`@lookonchain`、
+  `@XXAntiWar`、`@Jason60704294`、`@luge517`、
+  `@xy_xtony`、`@Zorathzzz`、`@drmanhattan0001`
 - 内容：原创、回复、转帖
 - 关键词：不限制
 - 调度：每 30 分钟（`:00`、`:30`），`Asia/Shanghai`
