@@ -214,6 +214,7 @@ func TestSearchMarksPartialWhenOneAccountFails(t *testing.T) {
 			UserAgent:    "x-monitor-test/1.0",
 		},
 	}, httpClient, zap.NewNop())
+	client.retryBaseDelay = 0
 
 	result, err := client.Search(context.Background(), ports.SearchRequest{
 		Accounts:    []string{"@lookonchain", "@broken"},
@@ -227,9 +228,57 @@ func TestSearchMarksPartialWhenOneAccountFails(t *testing.T) {
 	require.Len(t, result.FailedAccounts, 1)
 	require.Equal(t, "@broken", result.FailedAccounts[0].Account)
 	require.Equal(t, "account_not_found", result.FailedAccounts[0].Code)
-	require.True(t, result.FailedAccounts[0].Permanent)
+	require.False(t, result.FailedAccounts[0].Permanent)
 	require.Len(t, result.Posts, 1)
 	require.Equal(t, "2001", result.Posts[0].StatusID)
+}
+
+func TestSearchRetriesTransientNotFoundAndRecovers(t *testing.T) {
+	t.Parallel()
+
+	windowEnd := time.Date(2026, 12, 22, 23, 0, 0, 0, time.UTC)
+	windowStart := windowEnd.Add(-2 * time.Hour)
+
+	var attempts int32
+	httpClient := &http.Client{
+		Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+			if atomic.AddInt32(&attempts, 1) == 1 {
+				return jsonResponse(http.StatusNotFound, `{"code":404}`), nil
+			}
+			return jsonResponse(http.StatusOK, `{
+			  "code": 200,
+			  "results": [{
+			    "id": "4001",
+			    "url": "https://x.com/theunipcs/status/4001",
+			    "text": "recovered after transient 404",
+			    "created_timestamp": 1797977707,
+			    "author": {"screen_name": "theunipcs"}
+			  }]
+			}`), nil
+		}),
+	}
+
+	client := NewWithHTTPClient(config.Config{
+		FxTwitter: config.FxTwitter{
+			BaseURL:   "https://fxtwitter.invalid",
+			Timeout:   5 * time.Second,
+			MaxPages:  1,
+			UserAgent: "x-monitor-test/1.0",
+		},
+	}, httpClient, zap.NewNop())
+	client.retryBaseDelay = 0
+
+	result, err := client.Search(context.Background(), ports.SearchRequest{
+		Accounts:    []string{"@theunipcs"},
+		WindowStart: windowStart,
+		WindowEnd:   windowEnd,
+	})
+
+	require.NoError(t, err)
+	require.False(t, result.Partial)
+	require.Equal(t, int32(2), atomic.LoadInt32(&attempts))
+	require.Len(t, result.Posts, 1)
+	require.Equal(t, "4001", result.Posts[0].StatusID)
 }
 
 func TestSearchRespectsPerAccountWindowStart(t *testing.T) {
@@ -312,6 +361,7 @@ func TestSearchFailsWhenAllAccountsFail(t *testing.T) {
 			UserAgent: "x-monitor-test/1.0",
 		},
 	}, httpClient, zap.NewNop())
+	client.retryBaseDelay = 0
 
 	_, err := client.Search(context.Background(), ports.SearchRequest{
 		Accounts:    []string{"@missing"},

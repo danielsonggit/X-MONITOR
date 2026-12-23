@@ -27,9 +27,10 @@ const (
 )
 
 type Client struct {
-	cfg        config.Config
-	httpClient *http.Client
-	logger     *zap.Logger
+	cfg            config.Config
+	httpClient     *http.Client
+	logger         *zap.Logger
+	retryBaseDelay time.Duration
 }
 
 type statusesResponse struct {
@@ -115,9 +116,10 @@ func New(cfg config.Config, logger *zap.Logger) (*Client, error) {
 
 func NewWithHTTPClient(cfg config.Config, httpClient *http.Client, logger *zap.Logger) *Client {
 	return &Client{
-		cfg:        cfg,
-		httpClient: httpClient,
-		logger:     logger.Named("fxtwitter"),
+		cfg:            cfg,
+		httpClient:     httpClient,
+		logger:         logger.Named("fxtwitter"),
+		retryBaseDelay: time.Second,
 	}
 }
 
@@ -408,7 +410,7 @@ func (c *Client) getJSON(ctx context.Context, endpoint string) ([]byte, error) {
 		lastErr = err
 		var apiErr *apiError
 		retryable := true
-		delay := time.Duration(attempt+1) * time.Second
+		delay := time.Duration(attempt+1) * c.retryBaseDelay
 		if errors.As(err, &apiErr) {
 			retryable = apiErr.retryable
 			if apiErr.retryAfter > delay {
@@ -462,7 +464,7 @@ func (c *Client) doGetJSON(ctx context.Context, endpoint string) ([]byte, error)
 			apiCode:    envelope.Code,
 			message:    strings.TrimSpace(envelope.Message),
 			retryAfter: parseRetryAfter(resp.Header.Get("Retry-After")),
-			retryable:  effectiveCode == http.StatusTooManyRequests || effectiveCode >= http.StatusInternalServerError,
+			retryable:  effectiveCode == http.StatusNotFound || effectiveCode == http.StatusTooManyRequests || effectiveCode >= http.StatusInternalServerError,
 		}
 	}
 	return body, nil
@@ -579,8 +581,10 @@ func classifyAccountFailure(account string, err error) ports.AccountFailure {
 		}
 		switch effectiveCode {
 		case http.StatusNotFound:
+			// FxTwitter intermittently maps transient X upstream failures to 404,
+			// so require consecutive run failures before alerting.
 			failure.Code = "account_not_found"
-			failure.Permanent = true
+			failure.Permanent = false
 		case http.StatusBadRequest, http.StatusForbidden, http.StatusUnauthorized:
 			failure.Code = "account_unavailable"
 			failure.Permanent = true
