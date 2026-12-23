@@ -76,6 +76,17 @@ func (c *Client) Send(ctx context.Context, notification domain.Notification) (do
 	}, nil
 }
 
+func (c *Client) SendAlert(ctx context.Context, destination, text string) error {
+	_, err := c.bot.SendMessage(ctx, &tgbot.SendMessageParams{
+		ChatID: destination,
+		Text:   truncateRunes(strings.TrimSpace(text), maxContentRunes),
+	})
+	if err != nil {
+		return classifyError(err)
+	}
+	return nil
+}
+
 const maxContentRunes = 3000
 
 func (c *Client) format(post domain.Post) string {

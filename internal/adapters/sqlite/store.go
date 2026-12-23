@@ -298,6 +298,28 @@ func (s *Store) RecoverExpiredDeliveries(ctx context.Context, now time.Time) err
 	return s.queries.RecoverExpiredDeliveries(ctx, nullableTime(&now))
 }
 
+func (s *Store) GetState(ctx context.Context, key string) (string, bool, error) {
+	value, err := s.queries.GetState(ctx, key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("get monitor state %q: %w", key, err)
+	}
+	return value, true, nil
+}
+
+func (s *Store) SetState(ctx context.Context, key, value string, now time.Time) error {
+	if err := s.queries.UpsertState(ctx, sqlcgen.UpsertStateParams{
+		Key:         key,
+		Value:       value,
+		UpdatedAtMs: now.UTC().UnixMilli(),
+	}); err != nil {
+		return fmt.Errorf("set monitor state %q: %w", key, err)
+	}
+	return nil
+}
+
 func (s *Store) ServiceStatus(ctx context.Context) (domain.ServiceStatus, error) {
 	last, err := s.LastRun(ctx)
 	if err != nil {

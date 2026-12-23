@@ -232,11 +232,16 @@ func (c *Client) Search(ctx context.Context, request ports.SearchRequest) (ports
 	runManifest.ResultPath = resultPath
 	runManifest.OutputCutoff = processResult.truncated
 	_ = privateWriteJSON(filepath.Join(runPath, "manifest.json"), runManifest)
+	var succeededAccounts []string
+	if !partial {
+		succeededAccounts = append([]string(nil), request.Accounts...)
+	}
 	return ports.SearchResult{
-		RunID:      runID,
-		Posts:      posts,
-		ResultPath: resultPath,
-		Partial:    partial,
+		RunID:             runID,
+		Posts:             posts,
+		ResultPath:        resultPath,
+		Partial:           partial,
+		SucceededAccounts: succeededAccounts,
 	}, nil
 }
 

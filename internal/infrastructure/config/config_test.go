@@ -47,6 +47,10 @@ lock_file = "` + filepath.Join(temp, "x-monitor.lock") + `"
 	require.Equal(t, 500*time.Millisecond, cfg.FxTwitter.RequestDelay)
 	require.Equal(t, "x-monitor/1.0", cfg.FxTwitter.UserAgent)
 	require.Equal(t, "test-token", cfg.Telegram.Token)
+	require.Equal(t, 5*time.Minute, cfg.Telegram.RetryInterval)
+	require.True(t, cfg.Alerts.Enabled)
+	require.Equal(t, 2, cfg.Alerts.ConsecutiveFailureThreshold)
+	require.Equal(t, 6*time.Hour, cfg.Alerts.Cooldown)
 	require.Equal(t, "debug", cfg.Logging.Level)
 }
 

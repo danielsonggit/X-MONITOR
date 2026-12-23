@@ -168,7 +168,8 @@ func (c *Client) Search(ctx context.Context, request ports.SearchRequest) (ports
 	seenURLs := make(map[string]struct{})
 	seenIDs := make(map[string]struct{})
 	posts := make([]domain.Post, 0)
-	failedAccounts := 0
+	succeededAccounts := make([]string, 0, len(request.Accounts))
+	failedAccounts := make([]ports.AccountFailure, 0)
 	var firstErr error
 
 	for index, rawAccount := range request.Accounts {
@@ -184,16 +185,20 @@ func (c *Client) Search(ctx context.Context, request ports.SearchRequest) (ports
 		account := domain.NormalizeAccount(rawAccount)
 		accountPosts, err := c.fetchAccountPosts(ctx, account, request, allowedTypes, includeReplies)
 		if err != nil {
-			failedAccounts++
+			failure := classifyAccountFailure(account, err)
+			failedAccounts = append(failedAccounts, failure)
 			if firstErr == nil {
 				firstErr = fmt.Errorf("account %s: %w", account, err)
 			}
 			c.logger.Warn("failed to fetch FxTwitter timeline for account",
 				zap.String("account", account),
+				zap.String("error_code", failure.Code),
+				zap.Bool("permanent", failure.Permanent),
 				zap.Error(err),
 			)
 			continue
 		}
+		succeededAccounts = append(succeededAccounts, account)
 		for _, post := range accountPosts {
 			if _, exists := seenURLs[post.StatusURL]; exists {
 				continue
@@ -207,7 +212,7 @@ func (c *Client) Search(ctx context.Context, request ports.SearchRequest) (ports
 		}
 	}
 
-	if failedAccounts == len(request.Accounts) {
+	if len(failedAccounts) == len(request.Accounts) {
 		return ports.SearchResult{}, &domain.SearchError{
 			Code:    "fxtwitter_request_failed",
 			Message: "FxTwitter failed for all monitored accounts",
@@ -217,9 +222,11 @@ func (c *Client) Search(ctx context.Context, request ports.SearchRequest) (ports
 
 	sortPosts(posts)
 	return ports.SearchResult{
-		RunID:   "fxtwitter-" + uuid.NewString(),
-		Posts:   posts,
-		Partial: failedAccounts > 0,
+		RunID:             "fxtwitter-" + uuid.NewString(),
+		Posts:             posts,
+		Partial:           len(failedAccounts) > 0,
+		SucceededAccounts: succeededAccounts,
+		FailedAccounts:    failedAccounts,
 	}, nil
 }
 
@@ -236,6 +243,11 @@ func (c *Client) fetchAccountPosts(
 		maxPages = 1
 	}
 	windowStart := request.WindowStart.UTC()
+	if request.AccountWindowStart != nil {
+		if perAccount, ok := request.AccountWindowStart[strings.ToLower(account)]; ok && !perAccount.IsZero() {
+			windowStart = perAccount.UTC()
+		}
+	}
 	windowEnd := request.WindowEnd.UTC()
 	repostEarliest := windowStart.Add(-repostLookbackCap)
 
@@ -551,6 +563,34 @@ func sortPosts(posts []domain.Post) {
 		}
 		return posts[left].PublishedAt.Before(*posts[right].PublishedAt)
 	})
+}
+
+func classifyAccountFailure(account string, err error) ports.AccountFailure {
+	failure := ports.AccountFailure{
+		Account: account,
+		Code:    "upstream_error",
+		Message: err.Error(),
+	}
+	var apiErr *apiError
+	if errors.As(err, &apiErr) {
+		effectiveCode := apiErr.statusCode
+		if apiErr.apiCode != 0 && apiErr.apiCode != http.StatusOK {
+			effectiveCode = apiErr.apiCode
+		}
+		switch effectiveCode {
+		case http.StatusNotFound:
+			failure.Code = "account_not_found"
+			failure.Permanent = true
+		case http.StatusBadRequest, http.StatusForbidden, http.StatusUnauthorized:
+			failure.Code = "account_unavailable"
+			failure.Permanent = true
+		case http.StatusTooManyRequests:
+			failure.Code = "rate_limited"
+		default:
+			failure.Code = "upstream_error"
+		}
+	}
+	return failure
 }
 
 func sleepContext(ctx context.Context, delay time.Duration) error {

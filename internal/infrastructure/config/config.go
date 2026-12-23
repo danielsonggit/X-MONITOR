@@ -29,6 +29,7 @@ type Config struct {
 	Grok      Grok
 	FxTwitter FxTwitter
 	Telegram  Telegram
+	Alerts    Alerts
 	Storage   Storage
 	Logging   Logging
 }
@@ -69,11 +70,18 @@ type Grok struct {
 }
 
 type Telegram struct {
-	ChatID      string
-	TokenEnv    string
-	Token       string
-	MaxAttempts int
-	Lease       time.Duration
+	ChatID        string
+	TokenEnv      string
+	Token         string
+	MaxAttempts   int
+	Lease         time.Duration
+	RetryInterval time.Duration
+}
+
+type Alerts struct {
+	Enabled                     bool
+	ConsecutiveFailureThreshold int
+	Cooldown                    time.Duration
 }
 
 type Storage struct {
@@ -120,11 +128,17 @@ type rawConfig struct {
 		UserAgent    string `koanf:"user_agent"`
 	} `koanf:"fxtwitter"`
 	Telegram struct {
-		ChatID      string `koanf:"chat_id"`
-		TokenEnv    string `koanf:"token_env"`
-		MaxAttempts int    `koanf:"max_attempts"`
-		Lease       string `koanf:"lease"`
+		ChatID        string `koanf:"chat_id"`
+		TokenEnv      string `koanf:"token_env"`
+		MaxAttempts   int    `koanf:"max_attempts"`
+		Lease         string `koanf:"lease"`
+		RetryInterval string `koanf:"retry_interval"`
 	} `koanf:"telegram"`
+	Alerts struct {
+		Enabled                     bool   `koanf:"enabled"`
+		ConsecutiveFailureThreshold int    `koanf:"consecutive_failure_threshold"`
+		Cooldown                    string `koanf:"cooldown"`
+	} `koanf:"alerts"`
 	Storage struct {
 		Database      string `koanf:"database"`
 		RunsDirectory string `koanf:"runs_directory"`
@@ -193,6 +207,10 @@ func defaults() rawConfig {
 	raw.Telegram.TokenEnv = "XMONITOR_TELEGRAM_TOKEN"
 	raw.Telegram.MaxAttempts = 8
 	raw.Telegram.Lease = "15m"
+	raw.Telegram.RetryInterval = "5m"
+	raw.Alerts.Enabled = true
+	raw.Alerts.ConsecutiveFailureThreshold = 2
+	raw.Alerts.Cooldown = "6h"
 	raw.Logging.Level = "info"
 	raw.Logging.Format = "json"
 	return raw
@@ -242,6 +260,14 @@ func parse(raw rawConfig) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	retryInterval, err := parseDuration("telegram.retry_interval", raw.Telegram.RetryInterval)
+	if err != nil {
+		return Config{}, err
+	}
+	alertCooldown, err := parseDuration("alerts.cooldown", raw.Alerts.Cooldown)
+	if err != nil {
+		return Config{}, err
+	}
 	token := os.Getenv(raw.Telegram.TokenEnv)
 	return Config{
 		Scheduler: Scheduler{
@@ -276,11 +302,17 @@ func parse(raw rawConfig) (Config, error) {
 			UserAgent:    strings.TrimSpace(raw.FxTwitter.UserAgent),
 		},
 		Telegram: Telegram{
-			ChatID:      raw.Telegram.ChatID,
-			TokenEnv:    raw.Telegram.TokenEnv,
-			Token:       token,
-			MaxAttempts: raw.Telegram.MaxAttempts,
-			Lease:       lease,
+			ChatID:        raw.Telegram.ChatID,
+			TokenEnv:      raw.Telegram.TokenEnv,
+			Token:         token,
+			MaxAttempts:   raw.Telegram.MaxAttempts,
+			Lease:         lease,
+			RetryInterval: retryInterval,
+		},
+		Alerts: Alerts{
+			Enabled:                     raw.Alerts.Enabled,
+			ConsecutiveFailureThreshold: raw.Alerts.ConsecutiveFailureThreshold,
+			Cooldown:                    alertCooldown,
 		},
 		Storage: Storage{
 			Database:      raw.Storage.Database,
@@ -343,8 +375,11 @@ func validateConfig(cfg Config) error {
 	if cfg.Scheduler.JobTimeout <= 0 {
 		return errors.New("validate config: job timeout must be positive")
 	}
-	if cfg.Telegram.MaxAttempts < 1 || cfg.Telegram.Lease <= 0 {
+	if cfg.Telegram.MaxAttempts < 1 || cfg.Telegram.Lease <= 0 || cfg.Telegram.RetryInterval <= 0 {
 		return errors.New("validate config: invalid Telegram retry settings")
+	}
+	if cfg.Alerts.ConsecutiveFailureThreshold < 1 || cfg.Alerts.Cooldown < 0 {
+		return errors.New("validate config: invalid alert settings")
 	}
 	switch cfg.Monitor.Provider {
 	case "grok":

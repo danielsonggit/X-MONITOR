@@ -223,8 +223,76 @@ func TestSearchMarksPartialWhenOneAccountFails(t *testing.T) {
 
 	require.NoError(t, err)
 	require.True(t, result.Partial)
+	require.Equal(t, []string{"@lookonchain"}, result.SucceededAccounts)
+	require.Len(t, result.FailedAccounts, 1)
+	require.Equal(t, "@broken", result.FailedAccounts[0].Account)
+	require.Equal(t, "account_not_found", result.FailedAccounts[0].Code)
+	require.True(t, result.FailedAccounts[0].Permanent)
 	require.Len(t, result.Posts, 1)
 	require.Equal(t, "2001", result.Posts[0].StatusID)
+}
+
+func TestSearchRespectsPerAccountWindowStart(t *testing.T) {
+	t.Parallel()
+
+	windowEnd := time.Date(2026, 12, 22, 23, 0, 0, 0, time.UTC)
+	httpClient := &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			switch r.URL.Path {
+			case "/2/profile/healthy/statuses":
+				// Post is 5h before windowEnd: outside healthy's 2h window.
+				return jsonResponse(http.StatusOK, `{
+				  "code": 200,
+				  "results": [{
+				    "id": "3001",
+				    "url": "https://x.com/healthy/status/3001",
+				    "text": "too old for healthy",
+				    "created_timestamp": 1797962400,
+				    "author": {"screen_name": "healthy"}
+				  }]
+				}`), nil
+			case "/2/profile/recovering/statuses":
+				// Same timestamp (5h before windowEnd): inside recovering's 10h window.
+				return jsonResponse(http.StatusOK, `{
+				  "code": 200,
+				  "results": [{
+				    "id": "3002",
+				    "url": "https://x.com/recovering/status/3002",
+				    "text": "recovered post",
+				    "created_timestamp": 1797962400,
+				    "author": {"screen_name": "recovering"}
+				  }]
+				}`), nil
+			default:
+				return jsonResponse(http.StatusNotFound, `{"code":404}`), nil
+			}
+		}),
+	}
+
+	client := NewWithHTTPClient(config.Config{
+		FxTwitter: config.FxTwitter{
+			BaseURL:   "https://fxtwitter.invalid",
+			Timeout:   5 * time.Second,
+			MaxPages:  1,
+			UserAgent: "x-monitor-test/1.0",
+		},
+	}, httpClient, zap.NewNop())
+
+	result, err := client.Search(context.Background(), ports.SearchRequest{
+		Accounts:    []string{"@healthy", "@recovering"},
+		WindowStart: windowEnd.Add(-10 * time.Hour),
+		WindowEnd:   windowEnd,
+		AccountWindowStart: map[string]time.Time{
+			"@healthy":    windowEnd.Add(-2 * time.Hour),
+			"@recovering": windowEnd.Add(-10 * time.Hour),
+		},
+	})
+
+	require.NoError(t, err)
+	require.False(t, result.Partial)
+	require.Len(t, result.Posts, 1)
+	require.Equal(t, "3002", result.Posts[0].StatusID)
+	require.Equal(t, "@recovering", result.Posts[0].Account)
 }
 
 func TestSearchFailsWhenAllAccountsFail(t *testing.T) {

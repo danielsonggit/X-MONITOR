@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/go-co-op/gocron/v2"
@@ -20,6 +21,7 @@ type Scheduler struct {
 	logger    *zap.Logger
 	ctx       context.Context
 	cancel    context.CancelFunc
+	wg        sync.WaitGroup
 }
 
 var Module = fx.Module(
@@ -65,6 +67,21 @@ func New(
 		_ = engine.Shutdown()
 		return nil, fmt.Errorf("register monitor job: %w", err)
 	}
+	retryInterval := cfg.Telegram.RetryInterval
+	if retryInterval <= 0 {
+		retryInterval = 5 * time.Minute
+	}
+	if _, err := engine.NewJob(
+		gocron.DurationJob(retryInterval),
+		gocron.NewTask(instance.runDeliveryDispatch),
+		gocron.WithName("telegram-outbox-retry"),
+		gocron.WithSingletonMode(gocron.LimitModeReschedule),
+		gocron.WithContext(ctx),
+	); err != nil {
+		cancel()
+		_ = engine.Shutdown()
+		return nil, fmt.Errorf("register outbox retry job: %w", err)
+	}
 	lifecycle.Append(fx.Hook{
 		OnStart: instance.start,
 		OnStop:  instance.stop,
@@ -77,9 +94,12 @@ func (s *Scheduler) start(_ context.Context) error {
 	s.logger.Info("scheduler started",
 		zap.String("cron", s.cfg.Scheduler.Cron),
 		zap.String("timezone", s.cfg.Scheduler.Timezone),
+		zap.Duration("outbox_retry_interval", s.cfg.Telegram.RetryInterval),
 	)
 	if s.cfg.Scheduler.RunOnStartup {
+		s.wg.Add(1)
 		go func() {
+			defer s.wg.Done()
 			runCtx, cancel := context.WithTimeout(s.ctx, s.cfg.Scheduler.JobTimeout)
 			defer cancel()
 			if err := s.service.RunOnce(runCtx, domain.TriggerStartup); err != nil {
@@ -90,10 +110,21 @@ func (s *Scheduler) start(_ context.Context) error {
 	return nil
 }
 
-func (s *Scheduler) stop(_ context.Context) error {
+func (s *Scheduler) stop(stopCtx context.Context) error {
 	s.cancel()
-	if err := s.scheduler.Shutdown(); err != nil {
-		return fmt.Errorf("shutdown scheduler: %w", err)
+	shutdownErr := s.scheduler.Shutdown()
+	done := make(chan struct{})
+	go func() {
+		s.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-stopCtx.Done():
+		s.logger.Warn("timed out waiting for startup monitor run to exit", zap.Error(stopCtx.Err()))
+	}
+	if shutdownErr != nil {
+		return fmt.Errorf("shutdown scheduler: %w", shutdownErr)
 	}
 	s.logger.Info("scheduler stopped")
 	return nil
@@ -104,5 +135,22 @@ func (s *Scheduler) runScheduled() {
 	defer cancel()
 	if err := s.service.RunOnce(runCtx, domain.TriggerScheduled); err != nil {
 		s.logger.Error("scheduled monitor run failed", zap.Error(err))
+	}
+}
+
+func (s *Scheduler) runDeliveryDispatch() {
+	timeout := min(s.cfg.Scheduler.JobTimeout, 10*time.Minute)
+	if timeout <= 0 {
+		timeout = 10 * time.Minute
+	}
+	dispatchCtx, cancel := context.WithTimeout(s.ctx, timeout)
+	defer cancel()
+	sent, err := s.service.DispatchPending(dispatchCtx)
+	if err != nil {
+		s.logger.Error("outbox retry dispatch failed", zap.Error(err))
+		return
+	}
+	if sent > 0 {
+		s.logger.Info("outbox retry dispatch delivered messages", zap.Int64("notifications_sent", sent))
 	}
 }
