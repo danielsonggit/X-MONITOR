@@ -19,6 +19,7 @@ type Client struct {
 	bot      *tgbot.Bot
 	location *time.Location
 	logger   *zap.Logger
+	nowFunc  func() time.Time
 }
 
 var Module = fx.Module(
@@ -51,6 +52,7 @@ func New(cfg config.Config, logger *zap.Logger) (*Client, error) {
 		bot:      client,
 		location: location,
 		logger:   logger.Named("telegram"),
+		nowFunc:  time.Now,
 	}, nil
 }
 
@@ -63,16 +65,17 @@ func (c *Client) Check(ctx context.Context) error {
 }
 
 func (c *Client) Send(ctx context.Context, notification domain.Notification) (domain.Receipt, error) {
+	pushedAt := c.now().UTC()
 	message, err := c.bot.SendMessage(ctx, &tgbot.SendMessageParams{
 		ChatID: notification.Destination,
-		Text:   c.format(notification.Post),
+		Text:   c.format(notification.Post, pushedAt),
 	})
 	if err != nil {
 		return domain.Receipt{}, classifyError(err)
 	}
 	return domain.Receipt{
 		MessageID: int64(message.ID),
-		SentAt:    time.Now().UTC(),
+		SentAt:    c.now().UTC(),
 	}, nil
 }
 
@@ -89,7 +92,14 @@ func (c *Client) SendAlert(ctx context.Context, destination, text string) error 
 
 const maxContentRunes = 3000
 
-func (c *Client) format(post domain.Post) string {
+func (c *Client) now() time.Time {
+	if c.nowFunc != nil {
+		return c.nowFunc()
+	}
+	return time.Now()
+}
+
+func (c *Client) format(post domain.Post, pushedAt time.Time) string {
 	typeLabel := map[domain.ContentType]string{
 		domain.ContentTypeOriginal: "原创",
 		domain.ContentTypeReply:    "回复",
@@ -104,6 +114,8 @@ func (c *Client) format(post domain.Post) string {
 		published = post.PublishedAt.In(c.location).Format("2006-01-02 15:04:05") +
 			"（" + c.location.String() + "）"
 	}
+	pushed := pushedAt.In(c.location).Format("2006-01-02 15:04:05") +
+		"（" + c.location.String() + "）"
 	content := strings.TrimSpace(post.OriginalText)
 	if content == "" {
 		content = strings.TrimSpace(post.SummaryZH)
@@ -116,6 +128,7 @@ func (c *Client) format(post domain.Post) string {
 	var builder strings.Builder
 	fmt.Fprintf(&builder, "%s｜%s\n", post.Account, typeLabel)
 	fmt.Fprintf(&builder, "发布时间：%s\n", published)
+	fmt.Fprintf(&builder, "推送时间：%s\n", pushed)
 	fmt.Fprintf(&builder, "内容：%s\n", content)
 	if len(post.Uncertainties) > 0 {
 		fmt.Fprintf(&builder, "不确定项：%s\n", strings.Join(post.Uncertainties, "；"))

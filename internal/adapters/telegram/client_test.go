@@ -61,6 +61,7 @@ func TestFormatNotification(t *testing.T) {
 	location, err := time.LoadLocation("Asia/Shanghai")
 	require.NoError(t, err)
 	published := time.Date(2026, 7, 31, 1, 2, 3, 0, time.UTC)
+	pushedAt := time.Date(2026, 7, 31, 1, 30, 5, 0, time.UTC)
 	client := &Client{location: location}
 
 	message := client.format(domain.Post{
@@ -73,10 +74,11 @@ func TestFormatNotification(t *testing.T) {
 		Uncertainties: []string{
 			"原文部分内容无法确认",
 		},
-	})
+	}, pushedAt)
 
 	require.Equal(t, `@CryptoDinduz｜原创
 发布时间：2026-07-31 09:02:03（Asia/Shanghai）
+推送时间：2026-07-31 09:30:05（Asia/Shanghai）
 内容：Original post body text.
 不确定项：原文部分内容无法确认
 原帖：https://x.com/CryptoDinduz/status/100`, message)
@@ -87,14 +89,16 @@ func TestFormatNotificationTruncatesLongText(t *testing.T) {
 
 	client := &Client{location: time.UTC}
 	longBody := strings.Repeat("a", maxContentRunes+100)
+	pushedAt := time.Date(2026, 7, 31, 2, 0, 0, 0, time.UTC)
 
 	message := client.format(domain.Post{
 		StatusURL:    "https://x.com/CryptoDinduz/status/101",
 		Account:      "@CryptoDinduz",
 		ContentType:  domain.ContentTypeOriginal,
 		OriginalText: longBody,
-	})
+	}, pushedAt)
 
+	require.Contains(t, message, "推送时间：2026-07-31 02:00:00（UTC）")
 	require.Contains(t, message, "内容："+strings.Repeat("a", maxContentRunes)+"…")
 }
 
@@ -109,7 +113,12 @@ func TestSendUsesTelegramSDKAndReturnsReceipt(t *testing.T) {
 		tgbot.WithHTTPClient(time.Second, recordingHTTPClient{captured: captured}),
 	)
 	require.NoError(t, err)
-	client := &Client{bot: bot, location: time.UTC}
+	fixedNow := time.Date(2026, 12, 23, 2, 30, 15, 0, time.UTC)
+	client := &Client{
+		bot:      bot,
+		location: time.UTC,
+		nowFunc:  func() time.Time { return fixedNow },
+	}
 
 	receipt, err := client.Send(t.Context(), domain.Notification{
 		Destination: "-100123",
@@ -127,5 +136,6 @@ func TestSendUsesTelegramSDKAndReturnsReceipt(t *testing.T) {
 	require.Equal(t, "/bottest-token/sendMessage", request.path)
 	require.Equal(t, "-100123", request.chatID)
 	require.Contains(t, request.text, "@2442lll｜回复")
+	require.Contains(t, request.text, "推送时间：2026-12-23 02:30:15（UTC）")
 	require.Contains(t, request.text, "https://x.com/2442lll/status/200")
 }
