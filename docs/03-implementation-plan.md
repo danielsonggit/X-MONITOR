@@ -228,6 +228,7 @@ sqlc generate
    - `@xy_xtony`
    - `@Zorathzzz`
    - `@drmanhattan0001`
+   - `@0xDaaa`
 2. 覆盖原创、回复和转帖。
 3. 不设置关键词过滤。
 4. 正常查询最近两小时。
